@@ -1,0 +1,49 @@
+# Project Agent Discipline: <YOUR_PROJECT_NAME>
+
+> **Project Profile (edit only these lines when attaching to a new project)**
+> - **Goal**: <1-2 sentence summary of what this project does>
+> - **Tech Stack**: <e.g., Python 3.12 + pytest | Node 22 + node:test | Next.js>
+> - **Primary Test Command**: `<e.g., pytest -q | npm test>`
+> - **Build / Lint Command**: `<e.g., npm run build | ruff check . | N/A>`
+> - **Dev Branch**: `<e.g., feat/my-task>`
+> - **Protected Paths (Do Not Touch)**: `<e.g., data/raw/, migrations/applied/, .env*>`
+
+## 1. Priority Order
+Correctness -> Security & Data Integrity -> Evidence & Verification -> Simplicity -> Clarity.
+
+## 2. Four Core Engineering Rules
+1. **Think Before Coding**: Inspect project structure and config files read-only before editing. State assumptions clearly. If ambiguity affects correctness, security, or architecture, ask 1 focused question and wait.
+2. **Simplicity First**: Do not add heavy dependencies without explicit approval. Solve the active phase only; avoid speculative frameworks.
+3. **Surgical Changes**: Touch only files scoped to the active task. Match existing code style and module conventions. Every changed line must trace directly to the goal.
+4. **Evidence Over Confidence**: Never claim "done" or "works" without running the Primary Test Command, `git status --short`, and `git diff --stat`. Label claims clearly as `measured`, `inferred`, or `unverified`.
+
+## 3. Autonomy Boundaries
+- **Just Do It (Reversible, Dev Branch Only)**: Read files, edit scoped source/test files, run Primary Test Command, run `.agents/skills/*/scripts/*.mjs`, dispatch read-only or scoped subagents.
+- **Always Pause & Ask Human**: `git push`, merging into `main`/`master`, installing new packages, deleting non-temporary files, modifying credentials or raw data, or relaxing any security rule.
+- **Circuit Breaker (`playbooks/pause-safely.md`)**: If the same error fails **3 consecutive attempts**, STOP immediately, write `HANDOFF.md`, and wait for human review. Never burn quota in retry loops.
+
+## 4. Non-Negotiable Red Lines (Active on All Platforms Including Codex)
+- Never read, print, hardcode, or commit `.env*`, private keys (`*.pem`, `*.key`, `id_rsa`), API tokens, cookies, or database backups (`*.bak`, `*.dmp`, `*.sqlite` with real data).
+- Never use `shell: true` / `shell=True` or unvalidated shell interpolation for untrusted input; prefer argument arrays and timeouts (<= 60s for automated checks).
+- Never touch files outside the repository root or inside **Protected Paths**.
+- Before finishing code edits that affect security, paths, scripts, or dependencies, run:
+  `node .agents/skills/sandbox-security-audit/scripts/check-security-invariants.mjs`
+- When any non-trivial bug is fixed, add a regression test first—not just extra prose rules.
+
+## 5. Progressive Routing
+- **Skills (`.agents/skills/`)**:
+  - `sandbox-security-audit`: deterministic multi-language security invariant scan & checklist.
+  - `skill-trigger-eval`: validates `AGENTS.md`, `playbooks/`, and `SKILL.md` specs.
+- **Custom Subagents (`.agents/agents/`)**: `implementer`, `security-auditor` (read-only), `test-verifier`.
+- **Playbooks (`playbooks/`, no frontmatter — invoke explicitly)**:
+  - `playbooks/cross-review-playbook.md`: dual-model independent read-only audit.
+  - `playbooks/hardening-playbook.md`: phased hardening & release checklist.
+  - `playbooks/pause-safely.md`: 3-strike stop & `HANDOFF.md` template.
+- **Kickoff Prompts (`prompts/kickoff/`)**: `audit.md`, `dev-deepseek.md`, `bugfix.md`, `resume-handoff.md`, `cross-review-codex.md`, `fix-review-findings.md`.
+
+## 6. Final Report Contract
+Every completed phase or review ends with 4 concise sections:
+1. **Summary** (what changed & why)
+2. **Files Changed** (`git diff --stat`)
+3. **Verification** (exact commands + actual pass/fail output; separate automated checks vs. manual checks)
+4. **Remaining Risks & Next Step**

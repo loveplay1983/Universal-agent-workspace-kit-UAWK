@@ -1,0 +1,25 @@
+{
+  "skill": "tool-protocol-parser",
+  "trigger_queries": [
+    {
+      "query": "Strip <think> tags before parsing tool calls in src/parser.js",
+      "should_trigger": true
+    },
+    {
+      "query": "Implement fail-closed SEARCH/REPLACE block patching so multiline Windows code doesn't break JSON.parse",
+      "should_trigger": true
+    },
+    {
+      "query": "Compact tool outputs older than 2 turns in src/prompt.js to stay under 28000 chars",
+      "should_trigger": true
+    },
+    {
+      "query": "Fix Chrome CDP connectOverCDP timeout on port 9222",
+      "should_trigger": false
+    },
+    {
+      "query": "Check whether run_shell allows command injection via &&",
+      "should_trigger": false
+    }
+  ]
+}
