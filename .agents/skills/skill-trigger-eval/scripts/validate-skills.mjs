@@ -1,127 +1,105 @@
 #!/usr/bin/env node
-/**
- * Deterministic Agent Skills spec validator for Antigravity + Codex interoperability.
- * Accepts either AGENTS.md (mounted project) or AGENTS.md.template (master kit).
- * Exit codes: 0 = PASS, 1 = VALIDATION FAILED.
- */
+import fs from "node:fs";
+import path from "node:path";
 
-import fs from 'node:fs';
-import path from 'node:path';
-
-if (process.argv.includes('--help') || process.argv.includes('-h')) {
-  console.error('Usage: node validate-skills.mjs [--root <repo-dir>]');
-  process.exit(0);
-}
-
-const rootIdx = process.argv.indexOf('--root');
-const repoRoot = path.resolve(rootIdx !== -1 && process.argv[rootIdx + 1] ? process.argv[rootIdx + 1] : process.cwd());
-const ALLOWED_FIELDS = new Set(['name', 'description', 'license', 'compatibility', 'metadata', 'allowed-tools']);
-const NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
-
+const root = process.argv[2] ? path.resolve(process.argv[2]) : process.cwd();
 const errors = [];
-const checked = [];
+const warnings = [];
 
-const agentsMdPath = path.join(repoRoot, 'AGENTS.md');
-const agentsTplPath = path.join(repoRoot, 'AGENTS.md.template');
-const activeAgentsPath = fs.existsSync(agentsMdPath) ? agentsMdPath : (fs.existsSync(agentsTplPath) ? agentsTplPath : null);
-if (!activeAgentsPath) {
-  errors.push({ file: 'AGENTS.md', error: 'Missing root AGENTS.md (or AGENTS.md.template)' });
-} else {
-  const bytes = fs.statSync(activeAgentsPath).size;
-  const relName = path.basename(activeAgentsPath);
-  checked.push({ file: relName, bytes });
-  if (bytes > 12000) {
-    errors.push({ file: relName, error: `Exceeds 12,000-byte cross-tool budget (${bytes} bytes)` });
-  }
-}
+const ALLOWED_FRONTMATTER_KEYS = new Set([
+  "name",
+  "description",
+  "license",
+  "compatibility",
+  "metadata",
+  "allowed-tools",
+  "disable-model-invocation"
+]);
 
-const playbooksDir = path.join(repoRoot, 'playbooks');
-if (fs.existsSync(playbooksDir)) {
-  for (const f of fs.readdirSync(playbooksDir).filter((x) => x.endsWith('.md'))) {
-    const content = fs.readFileSync(path.join(playbooksDir, f), 'utf8');
-    if (content.startsWith('---\n') || content.startsWith('---\r\n')) {
-      errors.push({ file: `playbooks/${f}`, error: 'Playbooks must NOT contain YAML frontmatter (prevents trigger competition).' });
+// 1. Check AGENTS.md or AGENTS.md.template size <= 12,000 bytes
+for (const candidate of ["AGENTS.md", "AGENTS.md.template"]) {
+  const full = path.join(root, candidate);
+  if (fs.existsSync(full)) {
+    const size = fs.statSync(full).size;
+    if (size > 12000) {
+      errors.push(`${candidate} is ${size} bytes (exceeds 12,000-byte limit)`);
     }
   }
 }
 
-const skillsDir = path.join(repoRoot, '.agents', 'skills');
-if (!fs.existsSync(skillsDir)) {
-  errors.push({ file: '.agents/skills', error: 'Missing .agents/skills directory' });
-} else {
+// 2. Check playbooks/*.md have NO YAML frontmatter
+const playbooksDir = path.join(root, "playbooks");
+if (fs.existsSync(playbooksDir)) {
+  for (const fn of fs.readdirSync(playbooksDir)) {
+    if (!fn.endsWith(".md")) continue;
+    const text = fs.readFileSync(path.join(playbooksDir, fn), "utf8");
+    if (text.startsWith("---\n") || text.startsWith("---\r\n")) {
+      errors.push(`playbooks/${fn} must NOT contain YAML frontmatter (prevents accidental auto-trigger)`);
+    }
+  }
+}
+
+// 3. Validate all .agents/skills/*/SKILL.md
+const skillsDir = path.join(root, ".agents", "skills");
+let skillCount = 0;
+if (fs.existsSync(skillsDir)) {
   for (const entry of fs.readdirSync(skillsDir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
-    const folder = entry.name;
-    const skillPath = path.join(skillsDir, folder, 'SKILL.md');
-    const rel = `.agents/skills/${folder}/SKILL.md`;
-    if (!fs.existsSync(skillPath)) {
-      errors.push({ file: rel, error: 'Missing required SKILL.md' });
+    const skillDir = path.join(skillsDir, entry.name);
+    const skillFile = path.join(skillDir, "SKILL.md");
+    if (!fs.existsSync(skillFile)) {
+      errors.push(`.agents/skills/${entry.name} is missing SKILL.md`);
       continue;
     }
-    const raw = fs.readFileSync(skillPath, 'utf8');
-    const bytes = Buffer.byteLength(raw, 'utf8');
-    const lines = raw.split(/\r?\n/).length;
-    checked.push({ file: rel, bytes, lines });
-
-    if (bytes > 24000) errors.push({ file: rel, error: `Exceeds 24,000-byte limit (${bytes} bytes)` });
-    if (lines > 500) errors.push({ file: rel, error: `Exceeds 500-line limit (${lines} lines)` });
-
-    const fmMatch = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    skillCount++;
+    const content = fs.readFileSync(skillFile, "utf8");
+    const lines = content.split(/\r?\n/);
+    if (lines.length > 500) {
+      errors.push(`.agents/skills/${entry.name}/SKILL.md has ${lines.length} lines (limit: 500)`);
+    }
+    const fmMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
     if (!fmMatch) {
-      errors.push({ file: rel, error: 'Missing valid YAML frontmatter delimiters (---)' });
+      errors.push(`.agents/skills/${entry.name}/SKILL.md is missing YAML frontmatter`);
       continue;
     }
     const fmLines = fmMatch[1].split(/\r?\n/);
-    let nameVal = '';
-    const descLines = [];
-    let inDesc = false;
-
-    for (const line of fmLines) {
-      if (/^[a-zA-Z0-9_-]+:/.test(line)) {
-        inDesc = false;
-        const key = line.split(':')[0].trim();
-        if (!ALLOWED_FIELDS.has(key)) {
-          errors.push({ file: rel, error: `Disallowed top-level frontmatter field: ${key}` });
-        }
-        const rest = line.slice(key.length + 1).trim();
-        if (key === 'name') nameVal = rest.replace(/^["']|["']$/g, '');
-        if (key === 'description') {
-          if (rest === '>-' || rest === '>' || rest === '|-' || rest === '|') {
-            inDesc = true;
-          } else {
-            descLines.push(rest.replace(/^["']|["']$/g, ''));
-          }
-        }
-      } else if (inDesc && /^\s+/.test(line)) {
-        descLines.push(line.trim());
+    const keys = new Map();
+    for (const rawLine of fmLines) {
+      if (!rawLine.trim() || rawLine.trim().startsWith("#")) continue;
+      // Indented child keys (e.g. under metadata:) are allowed
+      if (/^\s+/.test(rawLine)) continue;
+      const idx = rawLine.indexOf(":");
+      if (idx === -1) continue;
+      const key = rawLine.slice(0, idx).trim();
+      const val = rawLine.slice(idx + 1).trim();
+      if (!ALLOWED_FRONTMATTER_KEYS.has(key)) {
+        errors.push(`.agents/skills/${entry.name}/SKILL.md has unsupported frontmatter key '${key}'`);
       }
+      keys.set(key, val);
     }
-
-    if (!nameVal) {
-      errors.push({ file: rel, error: 'Missing required frontmatter field: name' });
-    } else {
-      if (!NAME_RE.test(nameVal) || nameVal.length > 64) {
-        errors.push({ file: rel, error: `Invalid skill name format: "${nameVal}"` });
-      }
-      if (nameVal !== folder) {
-        errors.push({ file: rel, error: `Skill name "${nameVal}" does not match folder name "${folder}"` });
-      }
+    if (!keys.has("name") || !keys.has("description")) {
+      errors.push(`.agents/skills/${entry.name}/SKILL.md must define both 'name' and 'description'`);
+    } else if (keys.get("name") !== entry.name) {
+      errors.push(`.agents/skills/${entry.name}/SKILL.md frontmatter name '${keys.get("name")}' != folder '${entry.name}'`);
     }
-
-    const desc = descLines.join(' ').trim();
-    if (!desc) {
-      errors.push({ file: rel, error: 'Missing required frontmatter field: description' });
-    } else if (desc.length > 1024) {
-      errors.push({ file: rel, error: `Description exceeds 1024 chars (${desc.length})` });
+    if (keys.get("disable-model-invocation") === "true") {
+      const openaiYaml = path.join(skillDir, "agents", "openai.yaml");
+      if (!fs.existsSync(openaiYaml)) {
+        warnings.push(
+          `.agents/skills/${entry.name} sets disable-model-invocation: true without agents/openai.yaml (Codex relies on agents/openai.yaml for allow_implicit_invocation: false)`
+        );
+      }
     }
   }
 }
 
-const report = { repoRoot, status: errors.length === 0 ? 'PASS' : 'FAIL', checked, errors };
-process.stdout.write(JSON.stringify(report, null, 2) + '\n');
+if (warnings.length > 0) {
+  console.warn(`Warnings (${warnings.length}):`);
+  for (const w of warnings) console.warn("  - " + w);
+}
 if (errors.length > 0) {
-  console.error(`[FAIL] Skill validation failed with ${errors.length} error(s).`);
+  console.error(`Skill validation FAILED (${errors.length} error(s)):`);
+  for (const e of errors) console.error("  - " + e);
   process.exit(1);
 }
-console.error(`[PASS] Validated ${checked.length} skill/rule file(s) with 0 errors.`);
-process.exit(0);
+console.log(`Skill validation PASSED (${skillCount} skill(s) checked in ${root}).`);

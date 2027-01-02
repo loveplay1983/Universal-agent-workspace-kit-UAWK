@@ -1,27 +1,17 @@
 ---
 name: skill-trigger-eval
-description: >-
-  Validates Agent Skills frontmatter, naming conventions, byte/line budgets,
-  playbook frontmatter exclusion, and AGENTS.md size for Codex and Antigravity
-  interoperability. Use when adding, editing, or auditing any SKILL.md,
-  playbooks/*.md, or AGENTS.md. Do NOT use for application security scanning
-  (use sandbox-security-audit).
-metadata:
-  version: "1.1"
+description: Validates AGENTS.md size cap, playbook frontmatter hygiene, and SKILL.md compliance with agentskills.io, darwin-skill 3.1 multi-line metadata, and mattpocock/skills disable-model-invocation plus Codex agents/openai.yaml parity.
 ---
+# Skill Trigger & Spec Validator (Kit v2)
 
-# Skill Trigger & Spec Validator
+修改 `AGENTS.md`、任何 `SKILL.md`、或挂载/升级外部官方 Skill 后运行：
 
-## When to Apply
-- After creating or modifying any file in `.agents/skills/`, `playbooks/`, or `AGENTS.md`.
-- After running `attach-kit --update` to verify compatibility.
-
-## Deterministic Checks
-Run from the repository root:
 ```bash
 node .agents/skills/skill-trigger-eval/scripts/validate-skills.mjs
 ```
-Checks enforced:
-- Root `AGENTS.md` (or `AGENTS.md.template` inside the master kit) <= 12,000 bytes.
-- `playbooks/*.md` contain NO YAML frontmatter (prevents skill trigger competition).
-- `.agents/skills/<name>/SKILL.md` exists, < 500 lines, < 24,000 bytes, valid frontmatter with allowed keys only, kebab-case `name` matching folder name, non-empty `description` <= 1,024 chars.
+
+### Kit v2 修复与增强项
+- 放行标准 `agentskills.io` 字段 + `disable-model-invocation`（兼容 `mattpocock/skills` 手动触发技能）。
+- 完整支持多行缩进 `metadata:` 子块（兼容 `alchaincyf/darwin-skill` 3.1）。
+- 检查 `disable-model-invocation: true` 时是否配套 `agents/openai.yaml`（提示 Codex 显式调用兼容）。
+- 校验 `AGENTS.md` / `AGENTS.md.template` <= 12,000 字节、`SKILL.md` <= 500 行、`playbooks/*.md` 无 YAML Frontmatter。

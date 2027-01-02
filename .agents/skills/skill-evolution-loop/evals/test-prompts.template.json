@@ -1,0 +1,33 @@
+{
+  "skill": "<target-skill-name>",
+  "cases": [
+    {
+      "id": "dev-01",
+      "split": "dev",
+      "source": "real",
+      "prompt": "填入一条来自真实踩坑记录的脱敏任务描述",
+      "checks": ["必须产出的确定性验证点 1", "必须遵守的安全或格式约束 2"]
+    },
+    {
+      "id": "dev-02",
+      "split": "dev",
+      "source": "real",
+      "prompt": "填入第二条典型边界任务描述",
+      "checks": ["边界处理正确", "无幻觉字段或越界修改"]
+    },
+    {
+      "id": "holdout-01",
+      "split": "holdout",
+      "source": "real",
+      "prompt": "留出集：未在改写 Skill 时参考过的同类真实任务",
+      "checks": ["防过拟合验收点"]
+    },
+    {
+      "id": "holdout-02",
+      "split": "holdout",
+      "source": "real",
+      "prompt": "留出集：第二条真实回归任务",
+      "checks": ["防过拟合验收点"]
+    }
+  ]
+}

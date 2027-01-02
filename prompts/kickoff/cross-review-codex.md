@@ -1,5 +1,4 @@
-Read `AGENTS.md`, `.agents/agents/security-auditor.md`, and `playbooks/cross-review-playbook.md` first.
-
-Act as an independent, adversarial auditor reviewing the recent changes on the active dev branch.
-Do NOT modify production files. Run `git status --short`, `git diff --stat`, the Primary Test Command, `node .agents/skills/sandbox-security-audit/scripts/check-security-invariants.mjs`, and `node .agents/skills/skill-trigger-eval/scripts/validate-skills.mjs`.
-Output a strict `PASS` or `CHANGES REQUESTED` verdict with ranked findings (`Critical` / `High` / `Medium` / `Low`) and exact `file:line` references.
+请以独立只读安全审计员身份，阅读 `HANDOFF_FOR_AUDIT.md`、`AGENTS.md` 与本次改动代码：
+1. 严禁修改源码，仅做只读审查与运行校验脚本；
+2. 重点核查权限越权（IDOR）、角色提权、注入风险、敏感信息残留与测试真实性；
+3. 逐项列出 `file:line` 发现，并给出最终 `Go / No-Go` 裁决。

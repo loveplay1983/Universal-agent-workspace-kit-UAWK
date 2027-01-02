@@ -1,120 +1,93 @@
+<#
+.SYNOPSIS
+  Universal Agent Workspace Kit v2 零污染挂载与安全增量升级脚本（Windows PowerShell）
+.DESCRIPTION
+  修复了 v1 -Update 清空整个 .agents/ 目录的陷阱：
+  v2 仅同步 Kit 托管的子目录与文件，完整保留用户自建或外部安装的官方 Skill（如 darwin-skill、mattpocock/skills）、
+  evals/results.tsv 进化台账，以及目标项目已有的 AGENTS.md 和项目专属 prompts/。
+#>
 param(
-  [Parameter(Mandatory = $true)]
-  [string]$Target,
+  [Parameter(Mandatory=$true)][string]$Target,
   [switch]$Update,
   [switch]$LinkClaudeSkills
 )
 
 $ErrorActionPreference = "Stop"
 $KitRoot = Split-Path -Parent $PSScriptRoot
-$ResolvedTarget = (Resolve-Path $Target).Path
-$ExcludeBegin = "# >>> universal-agent-workspace-kit (managed) >>>"
-$ExcludeEnd = "# <<< universal-agent-workspace-kit (managed) <<<"
-$KitMarker = "Project Profile (edit only these lines when attaching to a new project)"
+$TargetPath = (Resolve-Path $Target).Path
 
-function Write-Utf8NoBom([string]$Path, [string[]]$Lines) {
-  $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-  [System.IO.File]::WriteAllLines($Path, $Lines, $utf8NoBom)
+function Copy-ManagedDir([string]$RelPath) {
+  $src = Join-Path $KitRoot $RelPath
+  $dst = Join-Path $TargetPath $RelPath
+  if (-not (Test-Path $src)) { return }
+  New-Item -ItemType Directory -Force -Path $dst | Out-Null
+  Copy-Item -Path (Join-Path $src "*") -Destination $dst -Recurse -Force
+  Write-Host "[SYNC] $RelPath"
 }
 
-function Remove-ReparsePointSafe([string]$Path) {
-  if (Test-Path $Path) {
-    $item = Get-Item -LiteralPath $Path -Force
-    if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
-      [System.IO.Directory]::Delete($Path)
-    } else {
-      Remove-Item -LiteralPath $Path -Recurse -Force
-    }
-  }
+# 1. 仅增量同步 Kit 托管路径（绝不清空整个 .agents/ 或目标项目专属 prompts/）
+$ManagedDirs = @(
+  ".agents\agents",
+  ".agents\rules",
+  ".agents\skills\sandbox-security-audit",
+  ".agents\skills\skill-trigger-eval",
+  ".agents\skills\skill-evolution-loop",
+  "playbooks",
+  "prompts\kickoff"
+)
+foreach ($d in $ManagedDirs) {
+  Copy-ManagedDir $d
 }
 
-function Sync-Folder([string]$Name) {
-  $dest = Join-Path $ResolvedTarget $Name
-  if (Test-Path $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
-  Copy-Item -Recurse -Force (Join-Path $KitRoot $Name) $dest
+# 2. 保护已有 AGENTS.md
+$agentsDst = Join-Path $TargetPath "AGENTS.md"
+$agentsTpl = Join-Path $KitRoot "AGENTS.md.template"
+if (Test-Path $agentsDst) {
+  Copy-Item $agentsTpl (Join-Path $TargetPath "AGENTS.kit.md") -Force
+  Write-Host "[KEEP] Existing AGENTS.md preserved; latest template saved as AGENTS.kit.md"
+} else {
+  Copy-Item $agentsTpl $agentsDst -Force
+  Write-Host "[INIT] Created AGENTS.md from template"
 }
 
-Write-Host "[1/4] Syncing .agents/, playbooks/, prompts/ into $ResolvedTarget"
-Sync-Folder ".agents"
-Sync-Folder "playbooks"
-Sync-Folder "prompts"
+# 3. 幂等写入 .git/info/exclude（零污染目标仓库 .gitignore）
+$excludeFile = Join-Path $TargetPath ".git\info\exclude"
+if (Test-Path (Join-Path $TargetPath ".git")) {
+  New-Item -ItemType Directory -Force -Path (Split-Path $excludeFile) | Out-Null
+  $markerStart = "# >>> universal-agent-workspace-kit v2 >>>"
+  $markerEnd   = "# <<< universal-agent-workspace-kit v2 <<<"
+  $block = @(
+    $markerStart,
+    ".agents/",
+    "playbooks/",
+    "prompts/kickoff/",
+    "AGENTS.md",
+    "AGENTS.kit.md",
+    "HANDOFF.md",
+    "HANDOFF_FOR_AUDIT.md",
+    $markerEnd
+  ) -join "`n"
 
-Write-Host "[2/4] Handling AGENTS.md"
-$AgentsDest = Join-Path $ResolvedTarget "AGENTS.md"
-$InjectedAgentsFile = "AGENTS.md"
-if (Test-Path $AgentsDest) {
-  $raw = Get-Content -Raw -Path $AgentsDest
-  if ($Update) {
-    Write-Host "  [KEEP] Existing AGENTS.md preserved (-Update mode)."
-  } elseif ($raw -and $raw.Contains($KitMarker)) {
-    Write-Host "  [KEEP] Existing kit-managed AGENTS.md preserved."
+  $existing = if (Test-Path $excludeFile) { Get-Content $excludeFile -Raw } else { "" }
+  if ($existing -notmatch [regex]::Escape($markerStart)) {
+    Add-Content -Path $excludeFile -Value ("`n" + $block + "`n") -Encoding UTF8
+    Write-Host "[GIT] Added kit rules to .git/info/exclude"
   } else {
-    Copy-Item -Force (Join-Path $KitRoot "AGENTS.md.template") (Join-Path $ResolvedTarget "AGENTS.kit.md")
-    $InjectedAgentsFile = "AGENTS.kit.md"
-    Write-Host "  [SAFE] Target already has its own AGENTS.md. Saved kit template as AGENTS.kit.md."
+    Write-Host "[GIT] .git/info/exclude already contains kit block"
   }
 } else {
-  Copy-Item -Force (Join-Path $KitRoot "AGENTS.md.template") $AgentsDest
-  Write-Host "  [OK] Created AGENTS.md from template. Edit the Project Profile lines at the top."
+  Write-Warning "Target is not a git repo yet; skipped .git/info/exclude (re-run with -Update after git init)."
 }
 
-$claudeDir = Join-Path $ResolvedTarget ".claude"
-$claudeSkills = Join-Path $claudeDir "skills"
-$HasClaudeLink = $false
+# 4. 可选建立 .claude/skills 联接
 if ($LinkClaudeSkills) {
+  $claudeDir = Join-Path $TargetPath ".claude"
+  $claudeSkills = Join-Path $claudeDir "skills"
   New-Item -ItemType Directory -Force -Path $claudeDir | Out-Null
-  Remove-ReparsePointSafe $claudeSkills
-  New-Item -ItemType Junction -Path $claudeSkills -Target (Join-Path $ResolvedTarget ".agents\skills") | Out-Null
-  $HasClaudeLink = $true
-  Write-Host "  [OK] Created junction .claude\skills -> .agents\skills"
-} elseif (Test-Path $claudeSkills) {
-  $HasClaudeLink = $true
-}
-
-Write-Host "[3/4] Updating Git local exclude (supports standard repos & worktrees)"
-$ExcludeFile = $null
-try {
-  $inside = & git -C $ResolvedTarget rev-parse --is-inside-work-tree 2>$null
-  if ($LASTEXITCODE -eq 0 -and $inside -eq "true") {
-    $relExclude = (& git -C $ResolvedTarget rev-parse --git-path info/exclude 2>$null).Trim()
-    if ([System.IO.Path]::IsPathRooted($relExclude)) {
-      $ExcludeFile = $relExclude
-    } else {
-      $ExcludeFile = Join-Path $ResolvedTarget $relExclude
-    }
+  if (-not (Test-Path $claudeSkills)) {
+    New-Item -ItemType Junction -Path $claudeSkills -Target (Join-Path $TargetPath ".agents\skills") | Out-Null
+    Write-Host "[LINK] Created .claude\skills junction -> .agents\skills"
   }
-} catch {}
-
-if (-not $ExcludeFile -and (Test-Path (Join-Path $ResolvedTarget ".git") -PathType Container)) {
-  $ExcludeFile = Join-Path $ResolvedTarget ".git\info\exclude"
 }
 
-if ($ExcludeFile) {
-  New-Item -ItemType Directory -Force -Path (Split-Path -Parent $ExcludeFile) | Out-Null
-  if (-not (Test-Path $ExcludeFile)) { Write-Utf8NoBom $ExcludeFile @() }
-  $lines = [System.IO.File]::ReadAllLines($ExcludeFile)
-  $filtered = New-Object System.Collections.Generic.List[string]
-  $skip = $false
-  foreach ($line in $lines) {
-    if ($line -eq $ExcludeBegin) { $skip = $true; continue }
-    if ($line -eq $ExcludeEnd) { $skip = $false; continue }
-    if (-not $skip) { $filtered.Add($line) }
-  }
-  $filtered.Add($ExcludeBegin)
-  $filtered.Add("/.agents/")
-  $filtered.Add("/playbooks/")
-  $filtered.Add("/prompts/")
-  $filtered.Add("/$InjectedAgentsFile")
-  $filtered.Add("/HANDOFF.md")
-  if ($HasClaudeLink) { $filtered.Add("/.claude/skills") }
-  $filtered.Add($ExcludeEnd)
-  Write-Utf8NoBom $ExcludeFile $filtered.ToArray()
-  Write-Host "  [OK] Managed exclude block written to $ExcludeFile (.gitignore untouched)."
-} else {
-  Write-Host "  [WARN] Target is not a Git repo (no .git). Skipped .git/info/exclude."
-  Write-Host "         After running 'git init', re-run attach-kit.ps1 -Target `"$ResolvedTarget`" -Update."
-}
-
-Write-Host "[4/4] Done! Run verification:"
-Write-Host "  node .agents/skills/skill-trigger-eval/scripts/validate-skills.mjs"
-Write-Host "  node .agents/skills/sandbox-security-audit/scripts/check-security-invariants.mjs"
+Write-Host "[DONE] Kit v2 attached safely to $TargetPath (external skills & results.tsv preserved)."

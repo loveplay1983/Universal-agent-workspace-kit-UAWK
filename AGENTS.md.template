@@ -1,49 +1,31 @@
-# Project Agent Discipline: <YOUR_PROJECT_NAME>
+# AGENTS.md — Universal Agent Workspace Kit v2
 
-> **Project Profile (edit only these lines when attaching to a new project)**
-> - **Goal**: <1-2 sentence summary of what this project does>
-> - **Tech Stack**: <e.g., Python 3.12 + pytest | Node 22 + node:test | Next.js>
-> - **Primary Test Command**: `<e.g., pytest -q | npm test>`
-> - **Build / Lint Command**: `<e.g., npm run build | ruff check . | N/A>`
-> - **Dev Branch**: `<e.g., feat/my-task>`
-> - **Protected Paths (Do Not Touch)**: `<e.g., data/raw/, migrations/applied/, .env*>`
+## Project Profile (请按实际项目填写这 6 行)
+- Project Name: <项目名称>
+- Allowed Root Directory: <绝对路径，严禁越界读写其他仓库>
+- Tech Stack: <语言 / 框架 / 数据库>
+- Local Env Command: <例如 .\.venv\Scripts\python.exe>
+- Test Command: <例如 .\.venv\Scripts\python.exe -m pytest -q>
+- Security Redline: <例如 仅虚拟数据 / 只读库 / 禁止写生产>
 
-## 1. Priority Order
-Correctness -> Security & Data Integrity -> Evidence & Verification -> Simplicity -> Clarity.
+## 核心工程铁律 (Lauren Tan pstack + Kit v2)
+1. **最小改动与证据优先**：模型的自信不是证据；编译通过不等于功能正确；先用实跑测试与脚本输出证明（E2 证据），再下结论。
+2. **Builder != Reviewer**：编写代码与安全审计必须由不同模型/会话角色独立完成；审计员严格只读，发现问题附精确 `file:line`。
+3. **工作区本地环境隔离**：Python 项目一律使用工作区本地 `.venv`，严禁使用 `conda`、`mamba` 或全局 `pip`/`pytest`。
+4. **3 次熔断法则**：同一报错连续修复 3 次仍未通过，立即停止并输出 `HANDOFF.md` 等待人工拍板，禁止死循环消耗额度。
 
-## 2. Four Core Engineering Rules
-1. **Think Before Coding**: Inspect project structure and config files read-only before editing. State assumptions clearly. If ambiguity affects correctness, security, or architecture, ask 1 focused question and wait.
-2. **Simplicity First**: Do not add heavy dependencies without explicit approval. Solve the active phase only; avoid speculative frameworks.
-3. **Surgical Changes**: Touch only files scoped to the active task. Match existing code style and module conventions. Every changed line must trace directly to the goal.
-4. **Evidence Over Confidence**: Never claim "done" or "works" without running the Primary Test Command, `git status --short`, and `git diff --stat`. Label claims clearly as `measured`, `inferred`, or `unverified`.
+## 硬安全红线（不可违背）
+- 严禁硬编码密钥、Token、密码、数据库连接串或真实个人隐私/患者数据。
+- 严禁提交或打包 `.env`、`.pem`、`.key`、`.bak`、`*.db`、`.venv/`、`blogenv/` 以及外层 Agent 资产到生产服务器。
+- 严禁在脚本中使用 `shell=True` / `shell: true` 拼接外部输入，SQL 一律参数化。
+- 严禁修改 `AGENTS.md`、`.agents/`、`prompts/` 来绕过失败的测试或审计规则。
 
-## 3. Autonomy Boundaries
-- **Just Do It (Reversible, Dev Branch Only)**: Read files, edit scoped source/test files, run Primary Test Command, run `.agents/skills/*/scripts/*.mjs`, dispatch read-only or scoped subagents.
-- **Always Pause & Ask Human**: `git push`, merging into `main`/`master`, installing new packages, deleting non-temporary files, modifying credentials or raw data, or relaxing any security rule.
-- **Circuit Breaker (`playbooks/pause-safely.md`)**: If the same error fails **3 consecutive attempts**, STOP immediately, write `HANDOFF.md`, and wait for human review. Never burn quota in retry loops.
+## Skill 自进化与防膨胀纪律
+- 所有 `SKILL.md` 遵循 `agentskills.io` 三层渐进式披露，正文必须 <= 500 行。
+- 修改任何 Skill 前必须先执行静态体检（E0）与快照备份，改动后按盲评或基准复测结果决定 `KEEP` 或 `REVERT`（平局归短版，先删冗余后加规则）。
 
-## 4. Non-Negotiable Red Lines (Active on All Platforms Including Codex)
-- Never read, print, hardcode, or commit `.env*`, private keys (`*.pem`, `*.key`, `id_rsa`), API tokens, cookies, or database backups (`*.bak`, `*.dmp`, `*.sqlite` with real data).
-- Never use `shell: true` / `shell=True` or unvalidated shell interpolation for untrusted input; prefer argument arrays and timeouts (<= 60s for automated checks).
-- Never touch files outside the repository root or inside **Protected Paths**.
-- Before finishing code edits that affect security, paths, scripts, or dependencies, run:
-  `node .agents/skills/sandbox-security-audit/scripts/check-security-invariants.mjs`
-- When any non-trivial bug is fixed, add a regression test first—not just extra prose rules.
-
-## 5. Progressive Routing
-- **Skills (`.agents/skills/`)**:
-  - `sandbox-security-audit`: deterministic multi-language security invariant scan & checklist.
-  - `skill-trigger-eval`: validates `AGENTS.md`, `playbooks/`, and `SKILL.md` specs.
-- **Custom Subagents (`.agents/agents/`)**: `implementer`, `security-auditor` (read-only), `test-verifier`.
-- **Playbooks (`playbooks/`, no frontmatter — invoke explicitly)**:
-  - `playbooks/cross-review-playbook.md`: dual-model independent read-only audit.
-  - `playbooks/hardening-playbook.md`: phased hardening & release checklist.
-  - `playbooks/pause-safely.md`: 3-strike stop & `HANDOFF.md` template.
-- **Kickoff Prompts (`prompts/kickoff/`)**: `audit.md`, `dev-deepseek.md`, `bugfix.md`, `resume-handoff.md`, `cross-review-codex.md`, `fix-review-findings.md`.
-
-## 6. Final Report Contract
-Every completed phase or review ends with 4 concise sections:
-1. **Summary** (what changed & why)
-2. **Files Changed** (`git diff --stat`)
-3. **Verification** (exact commands + actual pass/fail output; separate automated checks vs. manual checks)
-4. **Remaining Risks & Next Step**
+## 汇报契约（每次任务结束必含 4 项）
+1. 修改/新增的文件清单
+2. 实际执行的校验/测试命令及真实输出（不可省略）
+3. 遗留风险或待人工确认事项
+4. 下一步建议（若已完成开发，提醒切换 Codex 主账号执行只读审计）
